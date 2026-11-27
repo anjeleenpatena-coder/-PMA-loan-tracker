@@ -424,10 +424,14 @@ function exportAgency(ag){
   var c=S.cfg,rows=S.data['approvals_'+ag].filter(function(r){return inPeriod(r.date)}).sort(dateDesc);
   var calc=rows.map(function(r){return{r:r,c:comm(r,ag)}});
   var appr=sum(rows,function(r){return num(r.approved)}),book=sum(rows,function(r){return num(r.booked)});
-  var G=sum(calc,function(x){return x.c.gross}),D=sum(calc,function(x){return x.c.ded}),N=sum(calc,function(x){return x.c.net});
+  var pcalc=paidRows(ag).map(function(r){return{r:r,c:comm(r,ag)}});
+  var G=sum(pcalc,function(x){return x.c.gross}),D=sum(pcalc,function(x){return x.c.ded}),N=sum(pcalc,function(x){return x.c.net});
   var out=[[AG[ag]+' report'],['Period',periodLabel()],['Exported',today()],[],['Summary'],
-    ['Total approved amount',appr],['Total book amount',book],['Unclaimed loan amount',appr-book],['Total gross commission',G],['Total deductions',D],['Total net commission',N],[],
-    ['Approvals and commission']];
+    ['Total approved amount',appr],['Total book amount',book],['Unclaimed loan amount',appr-book],['Total gross commission (paid this period)',G],['Total deductions (paid this period)',D],['Total net commission (paid this period)',N],[],
+    ['Commission paid this period'],['Date paid','Date approved','Agent','Client','Bank','Loan type','Book amount','Gross commission','Deductions','Net commission']];
+  pcalc.forEach(function(x){var r=x.r;out.push([paidOn(r),r.date,agentName(r),r.client,bankName(r),ltName(r),num(r.booked),x.c.gross,x.c.ded,x.c.net])});
+  out.push([],
+    ['Approvals and commission (by approval date)']);
   if(ag==='orc'){
     out.push(['Date approved','Agent','Client','Approved amount','Book amount','Bank','Loan type','Status','Rate %','Gross commission','Tax %'+num(c.tax.orc),'Net commission','Commission status','Date commission received']);
     calc.forEach(function(x){var r=x.r;out.push([r.date,agentName(r),r.client,num(r.approved),num(r.booked),bankName(r),ltName(r),r.status,x.c.rate,x.c.gross,x.c.t1,x.c.net,num(r.booked)>0?(r.payStatus==='PAID'?'PAID':'Unpaid'):'',r.recvDate||''])});
@@ -552,6 +556,15 @@ function agencyParts(ag,pred){
     else if(r.date&&r.date>=from&&r.date<=end)wait+=n;
   });
   return{got:got,wait:wait};
+}
+/* Commission rows counted in this period = PAID and received inside the period. */
+function paidRows(ag){
+  return S.data['approvals_'+ag].filter(function(r){return num(r.booked)>0&&r.payStatus==='PAID'&&inPeriod(paidOn(r))}).sort(function(a,b){return String(paidOn(b)).localeCompare(String(paidOn(a)))});
+}
+/* Booked but not yet paid, approved on or before the end of this period. */
+function waitRows(ag){
+  var end=periodEnd();
+  return S.data['approvals_'+ag].filter(function(r){return num(r.booked)>0&&r.payStatus!=='PAID'&&r.date&&r.date<=end}).sort(dateDesc);
 }
 /* Earlier-month approvals still open: unpaid commission, unclaimed loan, or paid inside this period. */
 function carryKind(r){
@@ -694,22 +707,30 @@ function vApp(ag){
 /* ---------- agency: commission ---------- */
 function vCom(ag){
   var col='approvals_'+ag,c=S.cfg;
-  var rows=S.data[col].filter(function(r){return inPeriod(r.date)&&num(r.booked)>0}).sort(dateDesc);
+  var rows=paidRows(ag);
   var calc=rows.map(function(r){return{r:r,c:comm(r,ag)}});
   var G=sum(calc,function(x){return x.c.gross}),D=sum(calc,function(x){return x.c.ded}),N=sum(calc,function(x){return x.c.net});
-  var h='<div class="stats">'+stat('Total gross commission',peso(G))+stat('Total deductions',peso(D))+stat('Total net commission',peso(N),true)+'</div>';
-  h+=rateWarn(rows,ag)+secHead(AG[ag]+' commission breakdown');
+  var wr=waitRows(ag),WN=sum(wr,function(r){return comm(r,ag).net});
+  var h='<div class="stats">'+stat('Total gross commission (paid)',peso(G))+stat('Total deductions',peso(D))+stat('Total net commission (paid)',peso(N),true)+stat('Waiting for payment',peso(WN)+' ('+wr.length+')')+'</div>';
+  h+='<p class="note">Commission is counted in the month it was PAID, not the month approved. Example: approved in October, paid in November = counted in November.</p>';
+  h+=rateWarn(rows.concat(wr),ag)+secHead(AG[ag]+' commission paid this period');
+  var pd=function(r){return '<td>'+dstr(paidOn(r))+'</td><td>'+dstr(r.date)+'</td>'};
   var hs,body,foot;
   if(ag==='orc'){
-    hs=[['Client'],['Bank'],['Loan type'],['Book amount',1],['Rate',1],['Gross commission',1],['Tax '+num(c.tax.orc)+'%',1],['Net commission',1]];
-    body=calc.map(function(x){return '<tr><td>'+esc(x.r.client)+'</td><td>'+esc(bankName(x.r))+'</td><td>'+esc(ltName(x.r))+'</td><td class="n">'+fmt(x.r.booked)+'</td><td class="n">'+x.c.rate+'%</td><td class="n">'+fmt(x.c.gross)+'</td><td class="n">'+fmt(x.c.t1)+'</td><td class="n">'+fmt(x.c.net)+'</td></tr>'}).join('');
-    foot=calc.length?'<tr><td colspan="3">Total</td><td class="n">'+fmt(sum(rows,function(r){return num(r.booked)}))+'</td><td></td><td class="n">'+fmt(G)+'</td><td class="n">'+fmt(D)+'</td><td class="n">'+fmt(N)+'</td></tr>':'';
+    hs=[['Date paid'],['Date approved'],['Client'],['Bank'],['Loan type'],['Book amount',1],['Rate',1],['Gross commission',1],['Tax '+num(c.tax.orc)+'%',1],['Net commission',1]];
+    body=calc.map(function(x){return '<tr>'+pd(x.r)+'<td>'+esc(x.r.client)+'</td><td>'+esc(bankName(x.r))+'</td><td>'+esc(ltName(x.r))+'</td><td class="n">'+fmt(x.r.booked)+'</td><td class="n">'+x.c.rate+'%</td><td class="n">'+fmt(x.c.gross)+'</td><td class="n">'+fmt(x.c.t1)+'</td><td class="n">'+fmt(x.c.net)+'</td></tr>'}).join('');
+    foot=calc.length?'<tr><td colspan="5">Total</td><td class="n">'+fmt(sum(rows,function(r){return num(r.booked)}))+'</td><td></td><td class="n">'+fmt(G)+'</td><td class="n">'+fmt(D)+'</td><td class="n">'+fmt(N)+'</td></tr>':'';
   }else{
-    hs=[['Client'],['Bank'],['Loan type'],['Book amount',1],['Rate',1],['Gross commission',1],['Tax '+num(c.tax.dms1)+'%',1],['Commission',1],['Tax '+num(c.tax.dms2)+'% on remainder',1],['Net commission',1]];
-    body=calc.map(function(x){return '<tr><td>'+esc(x.r.client)+'</td><td>'+esc(bankName(x.r))+'</td><td>'+esc(ltName(x.r))+'</td><td class="n">'+fmt(x.r.booked)+'</td><td class="n">'+x.c.rate+'%</td><td class="n">'+fmt(x.c.gross)+'</td><td class="n">'+fmt(x.c.t1)+'</td><td class="n">'+fmt(x.c.after)+'</td><td class="n">'+fmt(x.c.t2)+'</td><td class="n">'+fmt(x.c.net)+'</td></tr>'}).join('');
-    foot=calc.length?'<tr><td colspan="3">Total</td><td class="n">'+fmt(sum(rows,function(r){return num(r.booked)}))+'</td><td></td><td class="n">'+fmt(G)+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.t1}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.after}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.t2}))+'</td><td class="n">'+fmt(N)+'</td></tr>':'';
+    hs=[['Date paid'],['Date approved'],['Client'],['Bank'],['Loan type'],['Book amount',1],['Rate',1],['Gross commission',1],['Tax '+num(c.tax.dms1)+'%',1],['Commission',1],['Tax '+num(c.tax.dms2)+'% on remainder',1],['Net commission',1]];
+    body=calc.map(function(x){return '<tr>'+pd(x.r)+'<td>'+esc(x.r.client)+'</td><td>'+esc(bankName(x.r))+'</td><td>'+esc(ltName(x.r))+'</td><td class="n">'+fmt(x.r.booked)+'</td><td class="n">'+x.c.rate+'%</td><td class="n">'+fmt(x.c.gross)+'</td><td class="n">'+fmt(x.c.t1)+'</td><td class="n">'+fmt(x.c.after)+'</td><td class="n">'+fmt(x.c.t2)+'</td><td class="n">'+fmt(x.c.net)+'</td></tr>'}).join('');
+    foot=calc.length?'<tr><td colspan="5">Total</td><td class="n">'+fmt(sum(rows,function(r){return num(r.booked)}))+'</td><td></td><td class="n">'+fmt(G)+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.t1}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.after}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.t2}))+'</td><td class="n">'+fmt(N)+'</td></tr>':'';
   }
-  h+=tbl(hs,body,foot,'No booked loans in this period. Commission shows once a book amount is entered.',ag==='orc'?800:1000);
+  h+=tbl(hs,body,foot,'No commission PAID in this period yet. Choose PAID in the Approvals tab once the agency pays.',ag==='orc'?960:1160);
+  h+=secHead(AG[ag]+' commission waiting for payment');
+  var wb=wr.map(function(r){var k=comm(r,ag);return '<tr><td>'+dstr(r.date)+'</td><td class="wr">'+esc(agentName(r))+'</td><td>'+esc(r.client)+'</td><td>'+esc(bankName(r))+'</td><td>'+esc(ltName(r))+'</td><td class="n">'+fmt(r.booked)+'</td><td class="n">'+fmt(k.net)+'</td></tr>'}).join('');
+  var wf=wr.length?'<tr><td colspan="5">Total</td><td class="n">'+fmt(sum(wr,function(r){return num(r.booked)}))+'</td><td class="n">'+fmt(WN)+'</td></tr>':'';
+  h+=tbl([['Date approved'],['Agent'],['Client'],['Bank'],['Loan type'],['Book amount',1],['Net commission',1]],wb,wf,'Nothing waiting. All booked commission is PAID.',760);
+  h+='<p class="note">These are booked but not yet PAID. They move to the paid table, in the month paid, once you choose PAID in the Approvals tab.</p>';
   var ti=ag==='orc'?taxInput('Tax %','tax.orc'):taxInput('Tax %','tax.dms1')+taxInput('Second tax % (on remainder)','tax.dms2');
   var rt=c.loanTypes.map(function(t){return '<tr><td>'+esc(bankNameById(t.bankId))+'</td><td>'+esc(t.name)+'</td><td class="n"><input class="mini" inputmode="decimal" value="'+num(t[ag+'Rate'])+'" data-list="loanTypes" data-id="'+t.id+'" data-field="'+ag+'Rate"></td></tr>'}).join('');
   h+=det('rates-'+ag,'Commission rate and tax settings','<div class="row2">'+ti+'</div>'+tbl([['Bank'],['Loan type'],['Rate %',1]],rt,'','No loan types yet. Add them in Settings.',360));
