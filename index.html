@@ -467,6 +467,9 @@ function exportFin(){
   f.inc.forEach(function(r){out.push([r.date,r.desc,r.category,num(r.amount)])});
   out.push([],['Expenses'],['Date','Description','Category','Amount']);
   f.exp.forEach(function(r){out.push([r.date,r.desc,r.category,num(r.amount)])});
+  out.push([],['Leads agent commission paid (auto expense)'],['Date paid','Leads agent','Client','Agency','Net commission']);
+  f.lexp.forEach(function(r){out.push([r.date,r.name,r.client,r.ag,r.amount])});
+  out.push(['Total','','','',f.le]);
   return saveFile('loan-tracker-financial-'+periodSlug()+'.csv',toCsv(out));
 }
 function exportBackup(){
@@ -593,6 +596,18 @@ function migrateRecv(){
     });
   });
   if(hasRv){S.cfg.recv={};Store.saveCfg()}
+}
+/* Leads agent commission paid = automatic expense, in the month it was paid. */
+function leadPaidOn(r){return r.paidDate||r.date}
+function leadExpRows(pred){
+  var out=[];
+  ['orc','dms'].forEach(function(ag){
+    S.data['leads_'+ag].forEach(function(r){
+      if(r.status!=='Paid'||!pred(leadPaidOn(r)))return;
+      out.push({date:leadPaidOn(r),name:leadsName(r),client:r.client,ag:AG[ag],amount:leadCalc(r,ag).net});
+    });
+  });
+  return out.sort(function(a,b){return String(b.date).localeCompare(String(a.date))});
 }
 function agencyNet(ag,pred){
   var t=agencyParts(ag,pred).got;
@@ -804,16 +819,16 @@ function vLead(ag){
   h+=secHead(AG[ag]+' leads agent',addBtn('Add entry',col));
   var hs,body,foot;
   if(ag==='orc'){
-    hs=[['Date'],['Leads agent'],['Client'],['Bank'],['Book amount',1],['Net volume',1],['Volume amount',1],['Gross',1],['Tax '+num(c.tax.orc)+'%',1],['Net commission',1],['Status'],['Actions']];
-    body=calc.map(function(x){var r=x.r,k=x.c;return '<tr><td>'+dstr(r.date)+'</td><td>'+esc(leadsName(r))+'</td><td>'+esc(r.client)+'</td><td>'+esc(bankName(r))+'</td><td class="n">'+fmt(r.booked)+'</td><td class="n">'+k.nv+'%</td><td class="n">'+fmt(k.vol)+'</td><td class="n">'+fmt(k.gross)+'</td><td class="n">'+fmt(k.t1)+'</td><td class="n">'+fmt(k.net)+'</td><td><button class="pill p-'+stOf(r)+'" data-act="lead-toggle" data-col="'+col+'" data-id="'+r.id+'" title="Tap to change status">'+stOf(r)+'</button></td><td>'+actions(col,r.id)+'</td></tr>'}).join('');
-    foot=calc.length?'<tr><td colspan="4">Total</td><td class="n">'+fmt(sum(rows,function(r){return num(r.booked)}))+'</td><td></td><td class="n">'+fmt(sum(calc,function(x){return x.c.vol}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.gross}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.t1}))+'</td><td class="n">'+fmt(N)+'</td><td colspan="2"></td></tr>':'';
+    hs=[['Date'],['Leads agent'],['Client'],['Bank'],['Book amount',1],['Net volume',1],['Volume amount',1],['Gross',1],['Tax '+num(c.tax.orc)+'%',1],['Net commission',1],['Date paid'],['Status'],['Actions']];
+    body=calc.map(function(x){var r=x.r,k=x.c;return '<tr><td>'+dstr(r.date)+'</td><td>'+esc(leadsName(r))+'</td><td>'+esc(r.client)+'</td><td>'+esc(bankName(r))+'</td><td class="n">'+fmt(r.booked)+'</td><td class="n">'+k.nv+'%</td><td class="n">'+fmt(k.vol)+'</td><td class="n">'+fmt(k.gross)+'</td><td class="n">'+fmt(k.t1)+'</td><td class="n">'+fmt(k.net)+'</td><td><input type="date" class="dt" data-lpaid="'+r.id+'" data-col="'+col+'" value="'+esc(r.status==='Paid'?(r.paidDate||''):'')+'" aria-label="Date paid for '+esc(r.client)+'"></td><td><button class="pill p-'+stOf(r)+'" data-act="lead-toggle" data-col="'+col+'" data-id="'+r.id+'" title="Tap to change status">'+stOf(r)+'</button></td><td>'+actions(col,r.id)+'</td></tr>'}).join('');
+    foot=calc.length?'<tr><td colspan="4">Total</td><td class="n">'+fmt(sum(rows,function(r){return num(r.booked)}))+'</td><td></td><td class="n">'+fmt(sum(calc,function(x){return x.c.vol}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.gross}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.t1}))+'</td><td class="n">'+fmt(N)+'</td><td colspan="3"></td></tr>':'';
   }else{
-    hs=[['Date'],['Leads agent'],['Client'],['Bank'],['Book amount',1],['Net volume',1],['Volume amount',1],['Gross',1],['Tax '+num(c.tax.dms1)+'%',1],['Commission',1],['Tax '+num(c.tax.dms2)+'%',1],['Net commission',1],['Status'],['Actions']];
-    body=calc.map(function(x){var r=x.r,k=x.c;return '<tr><td>'+dstr(r.date)+'</td><td>'+esc(leadsName(r))+'</td><td>'+esc(r.client)+'</td><td>'+esc(bankName(r))+'</td><td class="n">'+fmt(r.booked)+'</td><td class="n">'+k.nv+'%</td><td class="n">'+fmt(k.vol)+'</td><td class="n">'+fmt(k.gross)+'</td><td class="n">'+fmt(k.t1)+'</td><td class="n">'+fmt(k.after)+'</td><td class="n">'+fmt(k.t2)+'</td><td class="n">'+fmt(k.net)+'</td><td><button class="pill p-'+stOf(r)+'" data-act="lead-toggle" data-col="'+col+'" data-id="'+r.id+'" title="Tap to change status">'+stOf(r)+'</button></td><td>'+actions(col,r.id)+'</td></tr>'}).join('');
-    foot=calc.length?'<tr><td colspan="4">Total</td><td class="n">'+fmt(sum(rows,function(r){return num(r.booked)}))+'</td><td></td><td class="n">'+fmt(sum(calc,function(x){return x.c.vol}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.gross}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.t1}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.after}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.t2}))+'</td><td class="n">'+fmt(N)+'</td><td colspan="2"></td></tr>':'';
+    hs=[['Date'],['Leads agent'],['Client'],['Bank'],['Book amount',1],['Net volume',1],['Volume amount',1],['Gross',1],['Tax '+num(c.tax.dms1)+'%',1],['Commission',1],['Tax '+num(c.tax.dms2)+'%',1],['Net commission',1],['Date paid'],['Status'],['Actions']];
+    body=calc.map(function(x){var r=x.r,k=x.c;return '<tr><td>'+dstr(r.date)+'</td><td>'+esc(leadsName(r))+'</td><td>'+esc(r.client)+'</td><td>'+esc(bankName(r))+'</td><td class="n">'+fmt(r.booked)+'</td><td class="n">'+k.nv+'%</td><td class="n">'+fmt(k.vol)+'</td><td class="n">'+fmt(k.gross)+'</td><td class="n">'+fmt(k.t1)+'</td><td class="n">'+fmt(k.after)+'</td><td class="n">'+fmt(k.t2)+'</td><td class="n">'+fmt(k.net)+'</td><td><input type="date" class="dt" data-lpaid="'+r.id+'" data-col="'+col+'" value="'+esc(r.status==='Paid'?(r.paidDate||''):'')+'" aria-label="Date paid for '+esc(r.client)+'"></td><td><button class="pill p-'+stOf(r)+'" data-act="lead-toggle" data-col="'+col+'" data-id="'+r.id+'" title="Tap to change status">'+stOf(r)+'</button></td><td>'+actions(col,r.id)+'</td></tr>'}).join('');
+    foot=calc.length?'<tr><td colspan="4">Total</td><td class="n">'+fmt(sum(rows,function(r){return num(r.booked)}))+'</td><td></td><td class="n">'+fmt(sum(calc,function(x){return x.c.vol}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.gross}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.t1}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.after}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.t2}))+'</td><td class="n">'+fmt(N)+'</td><td colspan="3"></td></tr>':'';
   }
   h+=tbl(hs,body,foot,'No leads in this period. Tap Add entry to encode one.',ag==='orc'?1100:1300);
-  h+='<p class="note">Formula: book amount x net volume x leads commission rate, less tax'+(ag==='dms'?' and the second tax on the remainder':'')+'.</p>';
+  h+='<p class="note">Formula: book amount x net volume x leads commission rate, less tax'+(ag==='dms'?' and the second tax on the remainder':'')+'.</p><p class="note">Tap Pending to mark Paid. Today fills in as the date paid, and you can change it. Paid commission goes to the Financial tab as an expense, in the month paid.</p>';
   var ti=ag==='orc'?taxInput('Tax %','tax.orc'):taxInput('Tax %','tax.dms1')+taxInput('Second tax % (on remainder)','tax.dms2');
   h+=det('leads-'+ag,'Leads commission settings','<div class="row2">'+taxInput('Leads commission rate %','leadsRate.'+ag)+ti+'</div><p class="note">Net volume per bank and loan type is edited in Settings or the Agents tab.</p>');
   return h;
@@ -854,17 +869,18 @@ function finData(){
   var orc=agencyNet('orc',P),dms=agencyNet('dms',P);
   var inc=S.data.income.filter(function(r){return P(r.date)}).sort(dateDesc);
   var exp=S.data.expenses.filter(function(r){return P(r.date)}).sort(dateDesc);
-  var oi=sum(inc,function(r){return num(r.amount)}),te=sum(exp,function(r){return num(r.amount)});
+  var lexp=leadExpRows(P),le=sum(lexp,function(r){return r.amount});
+  var oi=sum(inc,function(r){return num(r.amount)}),te=sum(exp,function(r){return num(r.amount)})+le;
   var months=[],T={o:0,d:0,i:0,g:0,e:0,n:0};
   for(var m=1;m<=12;m++){
     var p=pm(F.year,m),o=agencyNet('orc',p),d=agencyNet('dms',p);
     var i=sum(S.data.income.filter(function(r){return p(r.date)}),function(r){return num(r.amount)});
-    var e=sum(S.data.expenses.filter(function(r){return p(r.date)}),function(r){return num(r.amount)});
+    var e=sum(S.data.expenses.filter(function(r){return p(r.date)}),function(r){return num(r.amount)})+sum(leadExpRows(p),function(r){return r.amount});
     var g=o+d+i,n=g-e;
     T.o+=o;T.d+=d;T.i+=i;T.g+=g;T.e+=e;T.n+=n;
     months.push({m:m,o:o,d:d,i:i,g:g,e:e,n:n});
   }
-  return{orc:orc,dms:dms,orcWait:agencyParts('orc',P).wait,dmsWait:agencyParts('dms',P).wait,inc:inc,exp:exp,oi:oi,te:te,gross:orc+dms+oi,net:orc+dms+oi-te,months:months,T:T};
+  return{orc:orc,dms:dms,orcWait:agencyParts('orc',P).wait,dmsWait:agencyParts('dms',P).wait,inc:inc,exp:exp,lexp:lexp,le:le,oi:oi,te:te,gross:orc+dms+oi,net:orc+dms+oi-te,months:months,T:T};
 }
 function finView(){
   var f=finData();
@@ -880,6 +896,11 @@ function finView(){
   h+=tbl([['Month'],['ORC net',1],['DMS net',1],['Other income',1],['Gross',1],['Expenses',1],['Net',1],['Sharing',1]],rows,'<tr><td>Year total</td><td class="n">'+fmt(T.o)+'</td><td class="n">'+fmt(T.d)+'</td><td class="n">'+fmt(T.i)+'</td><td class="n">'+fmt(T.g)+'</td><td class="n">'+fmt(T.e)+'</td><td class="n">'+fmt(T.n)+'</td><td class="n">'+fmt(T.n/2)+'</td></tr>','',760);
   h+=secHead('Other income',addBtn('Add income','income'))+moneyTable('income',f.inc,'income');
   h+=secHead('Expenses',addBtn('Add expense','expenses'))+moneyTable('expenses',f.exp,'expenses');
+  h+=secHead('Leads agent commission paid (auto expense)');
+  var lb=f.lexp.map(function(r){return '<tr><td>'+dstr(r.date)+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.client)+'</td><td>'+r.ag+'</td><td class="n">'+fmt(r.amount)+'</td></tr>'}).join('');
+  var lf=f.lexp.length?'<tr><td colspan="4">Total</td><td class="n">'+fmt(f.le)+'</td></tr>':'';
+  h+=tbl([['Date paid'],['Leads agent'],['Client'],['Agency'],['Net commission',1]],lb,lf,'No leads agent commission paid in this period.',600);
+  h+='<p class="note">Added to total expenses automatically when a leads agent entry is marked Paid. It counts in the month of the paid date. To change it, edit the entry in the Leads agent tab.</p>';
   return h;
 }
 
@@ -962,7 +983,7 @@ function attView(){
   h+='<div class="stats">'+stat('Total attendance (days)',days)+stat('Total gross allowance',peso(G))+stat('Total net allowance',peso(N),true)+'</div>';
   h+=secHead('Attendance for '+MN[A.month-1]+' '+A.year+', '+(A.half===1?'1 to 15':'16 to end'),'<button class="btn gold" data-act="add" data-col="attendance">Add entry</button>');
   var body=calc.map(function(x){var r=x.r;return '<tr><td>'+esc(AG[r.agency]||r.agency)+'</td><td>'+esc(r.agentName)+'</td><td class="n">'+fmt(r.rate)+'</td><td class="n">'+num(r.days)+'</td><td class="n">'+fmt(x.g)+'</td><td class="n">'+fmt(r.ca)+'</td><td class="n">'+fmt(r.cb)+'</td><td class="n">'+fmt(x.n)+'</td><td><button class="pill p-'+esc(r.status)+'" data-act="att-toggle" data-id="'+r.id+'" title="Tap to change status">'+esc(r.status)+'</button></td><td>'+actions('attendance',r.id)+'</td></tr>'}).join('');
-  var foot=rows.length?'<tr><td colspan="4">Total</td><td class="n">'+fmt(G)+'</td><td class="n">'+fmt(CA)+'</td><td class="n">'+fmt(CB)+'</td><td class="n">'+fmt(N)+'</td><td colspan="2"></td></tr>':'';
+  var foot=rows.length?'<tr><td colspan="4">Total</td><td class="n">'+fmt(G)+'</td><td class="n">'+fmt(CA)+'</td><td class="n">'+fmt(CB)+'</td><td class="n">'+fmt(N)+'</td><td colspan="3"></td></tr>':'';
   h+=tbl([['Agency'],['Agent'],['Daily rate',1],['Days',1],['Gross allowance',1],['Cash advance',1],['Cash bond',1],['Net total',1],['Status'],['Actions']],body,foot,'No attendance entries for this period. Tap Add entry.',900);
   return h;
 }
@@ -1049,11 +1070,12 @@ function leadForm(col,rec){
     inF('Date','date',r.date,'date')+inF('Client full name','client',r.client||'','text')+
     selF('Bank','bankId',bankOpts(),r.bankId)+selF('Loan type','loanTypeId',ltOpts(r.bankId),r.loanTypeId)+
     inF('Book amount (₱)','booked',rec?r.booked:'','num')+
-    selF('Commission status','status',[['Pending','Pending'],['Paid','Paid']],r.status==='Paid'?'Paid':'Pending');
+    selF('Commission status','status',[['Pending','Pending'],['Paid','Paid']],r.status==='Paid'?'Paid':'Pending')+
+    inF('Date paid (blank = today when Paid)','paidDate',r.paidDate||'','date');
   openModal({title:rec?'Edit leads entry':'Add leads entry',body:body,onOpen:function(root){wireBank(root)},onSave:function(v){
     if(!v.leadsAgentId||!v.date||!v.client.trim())return{error:'Choose a leads agent, a date, and enter the client name.'};
     var a=byId(c.leadsAgents,v.leadsAgentId),b=byId(c.banks,v.bankId),t=byId(c.loanTypes,v.loanTypeId);
-    Store.put(col,{id:rec?rec.id:uid(),date:v.date,leadsAgentId:v.leadsAgentId,leadsAgentName:a?a.name:(rec?rec.leadsAgentName:''),client:v.client.trim(),booked:num(v.booked),bankId:v.bankId,bankName:b?b.name:'',loanTypeId:v.loanTypeId,loanTypeName:t?t.name:'',status:v.status==='Paid'?'Paid':'Pending',ts:rec?rec.ts:Date.now()});
+    Store.put(col,{id:rec?rec.id:uid(),date:v.date,leadsAgentId:v.leadsAgentId,leadsAgentName:a?a.name:(rec?rec.leadsAgentName:''),client:v.client.trim(),booked:num(v.booked),bankId:v.bankId,bankName:b?b.name:'',loanTypeId:v.loanTypeId,loanTypeName:t?t.name:'',status:v.status==='Paid'?'Paid':'Pending',paidDate:v.status==='Paid'?(v.paidDate||today()):'',ts:rec?rec.ts:Date.now()});
   }});
 }
 function loanLeadForm(col,rec){
@@ -1161,7 +1183,7 @@ document.addEventListener('click',function(e){
     case 'edit':openForm(d.col,byId(S.data[d.col],d.id));break;
     case 'del':ask('Delete this entry? This cannot be undone.',function(){Store.del(d.col,d.id)});break;
     case 'att-half':S.att.half=+d.v;render();break;
-    case 'lead-toggle':var lr0=byId(S.data[d.col],d.id);if(lr0)Store.put(d.col,Object.assign({},lr0,{status:lr0.status==='Paid'?'Pending':'Paid'}));break;
+    case 'lead-toggle':var lr0=byId(S.data[d.col],d.id);if(lr0){var toPaid=lr0.status!=='Paid';Store.put(d.col,Object.assign({},lr0,{status:toPaid?'Paid':'Pending',paidDate:toPaid?(lr0.paidDate||today()):''}))}break;
     case 'll-toggle':var ll0=byId(S.data[d.col],d.id);if(ll0)Store.put(d.col,Object.assign({},ll0,{releasedDate:ll0.releasedDate?'':today()}));break;
     case 'att-toggle':var r=byId(S.data.attendance,d.id);if(r)Store.put('attendance',Object.assign({},r,{status:r.status==='Paid'?'Pending':'Paid'}));break;
     case 's-add':listForm(d.list,null);break;
@@ -1193,6 +1215,7 @@ document.addEventListener('change',function(e){
   else if(d.fa==='sel'){S.agentSel[d.ag]=el.value;render()}
   else if(d.fa==='attf'){S.att[d.k]=+el.value;render()}
   else if(d.tproof){var tp=byId(S.data.turnins,d.tproof);if(tp)Store.put('turnins',Object.assign({},tp,{proof:el.value==='Incomplete proof'?'Incomplete proof':'Complete proof'}))}
+  else if(d.lpaid){var lq=byId(S.data[d.col],d.lpaid);if(lq)Store.put(d.col,Object.assign({},lq,{paidDate:el.value||'',status:el.value?'Paid':'Pending'}))}
   else if(d.tpaid){var tq=byId(S.data.turnins,d.tpaid);if(tq)Store.put('turnins',Object.assign({},tq,{paidDate:el.value||''}))}
   else if(d.pay){var pr=byId(S.data[d.col],d.pay);if(pr){var pv=el.value==='PAID'?'PAID':'Unpaid';Store.put(d.col,Object.assign({},pr,{payStatus:pv,recvDate:pv==='PAID'?(pr.recvDate||today()):''}))}}
   else if(d.rrow){var rr=byId(S.data[d.col],d.rrow);if(rr)Store.put(d.col,Object.assign({},rr,{recvDate:el.value||''}))}
