@@ -467,9 +467,9 @@ function exportFin(){
   f.inc.forEach(function(r){out.push([r.date,r.desc,r.category,num(r.amount)])});
   out.push([],['Expenses'],['Date','Description','Category','Amount']);
   f.exp.forEach(function(r){out.push([r.date,r.desc,r.category,num(r.amount)])});
-  out.push([],['Leads agent commission paid (auto expense)'],['Date paid','Leads agent','Client','Agency','Net commission']);
-  f.lexp.forEach(function(r){out.push([r.date,r.name,r.client,r.ag,r.amount])});
-  out.push(['Total','','','',f.le]);
+  out.push([],['Leads commission paid (auto expense)'],['Date paid','Type','Agent','Client','Agency','Commission']);
+  f.lexp.forEach(function(r){out.push([r.date,r.type,r.name,r.client,r.ag,r.amount])});
+  out.push(['Total','','','','',f.le]);
   return saveFile('loan-tracker-financial-'+periodSlug()+'.csv',toCsv(out));
 }
 function exportBackup(){
@@ -604,7 +604,11 @@ function leadExpRows(pred){
   ['orc','dms'].forEach(function(ag){
     S.data['leads_'+ag].forEach(function(r){
       if(r.status!=='Paid'||!pred(leadPaidOn(r)))return;
-      out.push({date:leadPaidOn(r),name:leadsName(r),client:r.client,ag:AG[ag],amount:leadCalc(r,ag).net});
+      out.push({date:leadPaidOn(r),type:'Leads agent',name:leadsName(r),client:r.client,ag:AG[ag],amount:leadCalc(r,ag).net});
+    });
+    S.data['loanleads_'+ag].forEach(function(r){
+      if(!r.releasedDate||!pred(r.releasedDate))return;
+      out.push({date:r.releasedDate,type:'Loan agent leads',name:agentName(r),client:r.client,ag:AG[ag],amount:loanLeadCalc(r).net});
     });
   });
   return out.sort(function(a,b){return String(b.date).localeCompare(String(a.date))});
@@ -847,7 +851,7 @@ function vLoanLeads(ag){
   }).join('');
   var foot=calc.length?'<tr><td colspan="4">Total</td><td class="n">'+fmt(sum(rows,function(r){return num(r.booked)}))+'</td><td></td><td class="n">'+fmt(sum(calc,function(x){return x.c.vol}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.gross}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.t1}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.after}))+'</td><td class="n">'+fmt(sum(calc,function(x){return x.c.t2}))+'</td><td class="n">'+fmt(T)+'</td><td colspan="3"></td></tr>':'';
   h+=tbl([['Date'],['Loan agent'],['Client'],['Bank'],['Book amount',1],['Net volume',1],['Volume amount',1],['Gross',1],['Tax '+num(c.loanLeads.tax1)+'%',1],['After tax',1],['Tax '+num(c.loanLeads.tax2)+'%',1],['Total commission released',1],['Released date'],['Status'],['Actions']],body,foot,'No loan agent leads in this period. Tap Add entry to encode one.',1500);
-  h+='<p class="note">Formula: book amount x net volume x '+num(c.loanLeads.rate)+'%, less '+num(c.loanLeads.tax1)+'% tax, then less '+num(c.loanLeads.tax2)+'% tax on the remainder. Tap the status to set the released date to today.</p>';
+  h+='<p class="note">Formula: book amount x net volume x '+num(c.loanLeads.rate)+'%, less '+num(c.loanLeads.tax1)+'% tax, then less '+num(c.loanLeads.tax2)+'% tax on the remainder. Tap the status to set the released date to today. Released commission goes to the Financial tab as an expense, in the month released.</p>';
   h+=det('ll','Loan agent leads settings','<div class="row2">'+taxInput('Commission rate %','loanLeads.rate')+taxInput('Tax %','loanLeads.tax1')+taxInput('Second tax % (on remainder)','loanLeads.tax2')+'</div><p class="note">Net volume per bank and loan type is edited in Settings or the Agents tab.</p>');
   return h;
 }
@@ -896,11 +900,11 @@ function finView(){
   h+=tbl([['Month'],['ORC net',1],['DMS net',1],['Other income',1],['Gross',1],['Expenses',1],['Net',1],['Sharing',1]],rows,'<tr><td>Year total</td><td class="n">'+fmt(T.o)+'</td><td class="n">'+fmt(T.d)+'</td><td class="n">'+fmt(T.i)+'</td><td class="n">'+fmt(T.g)+'</td><td class="n">'+fmt(T.e)+'</td><td class="n">'+fmt(T.n)+'</td><td class="n">'+fmt(T.n/2)+'</td></tr>','',760);
   h+=secHead('Other income',addBtn('Add income','income'))+moneyTable('income',f.inc,'income');
   h+=secHead('Expenses',addBtn('Add expense','expenses'))+moneyTable('expenses',f.exp,'expenses');
-  h+=secHead('Leads agent commission paid (auto expense)');
-  var lb=f.lexp.map(function(r){return '<tr><td>'+dstr(r.date)+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.client)+'</td><td>'+r.ag+'</td><td class="n">'+fmt(r.amount)+'</td></tr>'}).join('');
-  var lf=f.lexp.length?'<tr><td colspan="4">Total</td><td class="n">'+fmt(f.le)+'</td></tr>':'';
-  h+=tbl([['Date paid'],['Leads agent'],['Client'],['Agency'],['Net commission',1]],lb,lf,'No leads agent commission paid in this period.',600);
-  h+='<p class="note">Added to total expenses automatically when a leads agent entry is marked Paid. It counts in the month of the paid date. To change it, edit the entry in the Leads agent tab.</p>';
+  h+=secHead('Leads commission paid (auto expense)');
+  var lb=f.lexp.map(function(r){return '<tr><td>'+dstr(r.date)+'</td><td>'+r.type+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.client)+'</td><td>'+r.ag+'</td><td class="n">'+fmt(r.amount)+'</td></tr>'}).join('');
+  var lf=f.lexp.length?'<tr><td colspan="5">Total</td><td class="n">'+fmt(f.le)+'</td></tr>':'';
+  h+=tbl([['Date paid'],['Type'],['Agent'],['Client'],['Agency'],['Commission',1]],lb,lf,'No leads commission paid in this period.',700);
+  h+='<p class="note">Added to total expenses automatically. Leads agent: when marked Paid, in the month of the date paid. Loan agent leads: when released, in the month of the released date. To change it, edit the entry in its tab.</p>';
   return h;
 }
 
